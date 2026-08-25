@@ -31,8 +31,9 @@ export class Traffic {
     for (const p of this.planes) p.respawn(center);
   }
 
-  update(dt, playerPos) {
-    for (const p of this.planes) p.update(dt, playerPos);
+  // `player` is the Aircraft; guns/sound enable return fire from angry NPCs.
+  update(dt, player, guns, sound) {
+    for (const p of this.planes) p.update(dt, player, guns, sound);
   }
 
   // Remove all paint splats from every plane (fresh round).
@@ -70,6 +71,9 @@ class NPCPlane {
     this.respawnTimer = 0;
     this.velocity = new THREE.Vector3(); // used only while falling
     this.splats = []; // paint marks attached to the mesh
+    this.paintColor = palette.accent; // the paint this plane shoots back with
+    this.anger = 0;        // seconds of remaining grudge after being hit
+    this.fireCooldown = 0;
 
     this.respawn(new THREE.Vector3());
   }
@@ -95,14 +99,17 @@ class NPCPlane {
     this.turnRate = 0;
     this.retargetTimer = 2 + Math.random() * 6;
     this.crashed = false;
+    this.anger = 0; // a fresh spawn holds no grudge
     this.syncMesh(0);
   }
 
-  // A paintball hit: jink away and shed some altitude discipline.
+  // A paintball hit: jink away and shed some altitude discipline —
+  // then hold a grudge and come back shooting.
   startle() {
     this.targetHeading = this.heading + (Math.random() - 0.5) * 2.5;
     this.targetAlt += (Math.random() - 0.5) * 180;
     this.retargetTimer = 3 + Math.random() * 5;
+    this.anger = 25;
   }
 
   clearSplats() {
@@ -122,18 +129,24 @@ class NPCPlane {
     this.velocity.copy(dir).multiplyScalar(this.speed);
   }
 
-  update(dt, playerPos) {
+  update(dt, player, guns, sound) {
+    const playerPos = player.position;
     if (this.crashed) {
       this.updateCrashFall(dt, playerPos);
       return;
     }
 
-    // Occasionally pick a new heading and altitude.
-    this.retargetTimer -= dt;
-    if (this.retargetTimer <= 0) {
-      this.retargetTimer = 6 + Math.random() * 8;
-      this.targetHeading = this.heading + (Math.random() - 0.5) * 2.2;
-      this.targetAlt += (Math.random() - 0.5) * 220;
+    if (this.anger > 0) {
+      this.anger -= dt;
+      this.pursueAndFire(dt, player, guns, sound);
+    } else {
+      // Occasionally pick a new heading and altitude.
+      this.retargetTimer -= dt;
+      if (this.retargetTimer <= 0) {
+        this.retargetTimer = 6 + Math.random() * 8;
+        this.targetHeading = this.heading + (Math.random() - 0.5) * 2.2;
+        this.targetAlt += (Math.random() - 0.5) * 220;
+      }
     }
 
     // Terrain avoidance: look ahead and keep clearance.
@@ -168,6 +181,48 @@ class NPCPlane {
     }
 
     this.syncMesh(vy);
+  }
+
+  // Angry behavior: turn toward the player and return fire when they're
+  // in range and inside the nose cone.
+  pursueAndFire(dt, player, guns, sound) {
+    const toPlayer = player.position.clone().sub(this.position);
+    const dist = toPlayer.length();
+
+    this.targetHeading = Math.atan2(toPlayer.x, -toPlayer.z);
+    this.targetAlt = player.position.y + (Math.random() - 0.5) * 10;
+
+    this.fireCooldown -= dt;
+    if (!guns || player.crashed || this.fireCooldown > 0) return;
+    if (dist > 500 || dist < 25) return;
+
+    // Cone check: `forward` is horizontal, so gate horizontal alignment and
+    // vertical offset separately — a climbing target is still shootable.
+    const forward = headingDir(this.heading);
+    const flat = toPlayer.clone();
+    flat.y = 0;
+    const flatDist = flat.length();
+    if (flatDist < 1) return;
+    if (forward.dot(flat.divideScalar(flatDist)) < 0.9) return; // ~26° cone
+    if (Math.abs(toPlayer.y) > dist * 0.6) return;
+
+    this.fireCooldown = 0.35 + Math.random() * 0.25;
+
+    // Lead the target and hold over for ballistic drop, with aim error
+    // that grows with distance.
+    const ballSpeed = 95;
+    const flightTime = dist / ballSpeed;
+    const aim = player.position.clone()
+      .addScaledVector(player.velocity, flightTime);
+    aim.y += 0.5 * G * flightTime * flightTime; // gravity compensation
+    aim.x += (Math.random() - 0.5) * dist * 0.1;
+    aim.y += (Math.random() - 0.5) * dist * 0.1;
+    aim.z += (Math.random() - 0.5) * dist * 0.1;
+    const dir = aim.sub(this.position).normalize();
+    const muzzle = this.position.clone().addScaledVector(dir, 4);
+    const vel = dir.clone().multiplyScalar(ballSpeed).addScaledVector(forward, this.speed * 0.5);
+    guns.fireNpcBall(muzzle, vel, this.paintColor);
+    sound.shootDistant(dist);
   }
 
   updateCrashFall(dt, playerPos) {

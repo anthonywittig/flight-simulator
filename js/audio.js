@@ -116,6 +116,13 @@ export class SoundManager {
     this.playBurst(0.06, 0.18, 1500);
   }
 
+  // An NPC's gun pop, attenuated by distance.
+  shootDistant(dist) {
+    if (!this.ctx) return;
+    const vol = 0.18 * Math.min(1, 80 / Math.max(dist, 1));
+    if (vol > 0.01) this.playBurst(0.06, vol, 1200);
+  }
+
   // Wet paint splat on a hit.
   splat() {
     if (!this.ctx) return;

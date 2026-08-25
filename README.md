@@ -78,6 +78,14 @@ one hits another plane it leaves a colorful splat right where it struck.
 Splats accumulate (up to 40 per plane) and hit planes jink away, startled.
 The HUD counts your hits; `R` starts a fresh round and washes everyone off.
 
+But careful — **they shoot back**. A tagged plane holds a grudge for about
+25 seconds: it turns to pursue you and returns fire in its own paint color,
+leading your plane with distance-degraded aim. Hits mark up your aircraft
+(visible in chase and orbit view), splatter across your windscreen in
+cockpit view, and count on the amber "Paint taken" line of the HUD. Shake
+pursuers by maneuvering hard — they only fire when you're inside their
+nose cone and within 500 m.
+
 ### Sound
 
 All sound is synthesized live with the Web Audio API (no audio files): an
