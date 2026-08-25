@@ -27,6 +27,7 @@ export class Aircraft {
     this.mesh = buildAircraftMesh();
     this.prop = this.mesh.userData.prop;
     this.lastThrottle = 0;
+    this.splats = []; // paint marks from NPC return fire
     addWingGuns(this.mesh);
     scene.add(this.mesh);
 
@@ -76,6 +77,14 @@ export class Aircraft {
   // so a mid-air crash tumbles down to the ground.
   crash() {
     this.crashed = true;
+  }
+
+  clearSplats() {
+    for (const s of this.splats) {
+      this.mesh.remove(s);
+      s.material.dispose();
+    }
+    this.splats.length = 0;
   }
 
   update(dt, controls) {

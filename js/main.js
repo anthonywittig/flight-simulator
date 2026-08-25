@@ -7,7 +7,10 @@ import { Traffic } from './traffic.js';
 import { Controls, hasSeenInput, isPressed } from './controls.js';
 import { PaintballGuns } from './paintball.js';
 import { SoundManager } from './audio.js';
-import { updateHUD, showMessage, hideMessage, toggleHelp } from './hud.js';
+import {
+  updateHUD, showMessage, hideMessage, toggleHelp,
+  addWindscreenSplat, clearWindscreen, setWindscreenVisible,
+} from './hud.js';
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -46,9 +49,11 @@ window.addEventListener('keydown', (e) => {
   }
   if (e.code === 'KeyR') {
     aircraft.reset();
+    aircraft.clearSplats();
     traffic.scatter(aircraft.position);
     traffic.clearPaint();
     guns.reset();
+    clearWindscreen();
     controls.throttle = 0;
     hideMessage();
     showMessage('READY', 'Full throttle (hold Shift), pull up (hold S) at 120 km/h', 3500);
@@ -119,9 +124,9 @@ function tick(now) {
   controls.update(dt);
   aircraft.setThrottleVisual(controls.throttle);
   aircraft.update(dt, controls);
-  traffic.update(dt, aircraft.position);
+  traffic.update(dt, aircraft, guns, sound);
   if (isPressed('Space') && !aircraft.crashed) guns.tryFire(aircraft, sound);
-  guns.update(dt, traffic, sound);
+  guns.update(dt, traffic, aircraft, sound, addWindscreenSplat);
   sound.update(dt, aircraft, controls);
 
   // Mid-air collision with NPC traffic takes both planes down.
@@ -143,8 +148,9 @@ function tick(now) {
   wasCrashed = aircraft.crashed;
 
   updateCamera(dt);
+  setWindscreenVisible(CAMERA_MODES[cameraMode] === 'cockpit');
   updateHUD(aircraft, controls, getTerrainHeight(aircraft.position.x, aircraft.position.z),
-    traffic.nearestDistance(aircraft.position), guns.hits);
+    traffic.nearestDistance(aircraft.position), guns.hits, guns.hitsTaken);
   renderer.render(scene, camera);
 }
 

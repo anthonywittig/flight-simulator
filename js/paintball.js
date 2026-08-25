@@ -29,16 +29,18 @@ export class PaintballGuns {
     this.mesh.count = 0;
     scene.add(this.mesh);
 
-    this.balls = []; // { pos, prev, vel, life, color }
+    this.balls = []; // { pos, prev, vel, life, color, hostile }
     this.cooldown = 0;
     this.side = 1;   // which wing fires next
-    this.hits = 0;
+    this.hits = 0;      // paint the player has landed on NPCs
+    this.hitsTaken = 0; // paint NPCs have landed on the player
     this.splatGeo = new THREE.SphereGeometry(1, 8, 6);
   }
 
   reset() {
     this.balls.length = 0;
     this.hits = 0;
+    this.hitsTaken = 0;
     this.cooldown = 0;
     this.mesh.count = 0;
   }
@@ -53,13 +55,21 @@ export class PaintballGuns {
     const pos = muzzle.applyQuaternion(aircraft.quaternion).add(aircraft.position);
     const vel = aircraft.forward.multiplyScalar(MUZZLE_SPEED).add(aircraft.velocity);
     const color = PAINT_COLORS[Math.floor(Math.random() * PAINT_COLORS.length)];
-
-    if (this.balls.length >= MAX_BALLS) this.balls.shift();
-    this.balls.push({ pos, prev: pos.clone(), vel, life: BALL_LIFE, color });
+    this.spawnBall(pos, vel, color, false);
     sound.shoot();
   }
 
-  update(dt, traffic, sound) {
+  // Return fire from an NPC; hostile balls only hit the player.
+  fireNpcBall(pos, vel, color) {
+    this.spawnBall(pos, vel, color, true);
+  }
+
+  spawnBall(pos, vel, color, hostile) {
+    if (this.balls.length >= MAX_BALLS) this.balls.shift();
+    this.balls.push({ pos, prev: pos.clone(), vel, life: BALL_LIFE, color, hostile });
+  }
+
+  update(dt, traffic, aircraft, sound, onPlayerHit) {
     this.cooldown -= dt;
 
     for (let i = this.balls.length - 1; i >= 0; i--) {
@@ -72,15 +82,26 @@ export class PaintballGuns {
       let dead = b.life <= 0 || b.pos.y < getTerrainHeight(b.pos.x, b.pos.z);
 
       if (!dead) {
-        for (const npc of traffic.planes) {
-          if (npc.crashed) continue;
-          if (segmentDistanceTo(b.prev, b.pos, npc.position) < HIT_RADIUS) {
-            this.addSplat(npc, b.pos, b.color);
-            this.hits++;
-            npc.startle();
+        if (b.hostile) {
+          if (!aircraft.crashed &&
+              segmentDistanceTo(b.prev, b.pos, aircraft.position) < HIT_RADIUS - 1) {
+            this.addSplat(aircraft, b.pos, b.color);
+            this.hitsTaken++;
             sound.splat();
+            if (onPlayerHit) onPlayerHit(b.color);
             dead = true;
-            break;
+          }
+        } else {
+          for (const npc of traffic.planes) {
+            if (npc.crashed) continue;
+            if (segmentDistanceTo(b.prev, b.pos, npc.position) < HIT_RADIUS) {
+              this.addSplat(npc, b.pos, b.color);
+              this.hits++;
+              npc.startle();
+              sound.splat();
+              dead = true;
+              break;
+            }
           }
         }
       }
@@ -91,9 +112,10 @@ export class PaintballGuns {
     this.renderBalls();
   }
 
-  addSplat(npc, worldPoint, color) {
-    npc.mesh.updateMatrixWorld();
-    const local = npc.mesh.worldToLocal(worldPoint.clone());
+  // `target` is anything with a .mesh and a .splats array (NPC or player).
+  addSplat(target, worldPoint, color) {
+    target.mesh.updateMatrixWorld();
+    const local = target.mesh.worldToLocal(worldPoint.clone());
     // Pull the splat onto the model so it doesn't float off in space.
     local.clampLength(0, 5.5);
 
@@ -109,11 +131,11 @@ export class PaintballGuns {
       Math.random() * Math.PI,
       Math.random() * Math.PI
     );
-    npc.mesh.add(splat);
-    npc.splats.push(splat);
-    if (npc.splats.length > MAX_SPLATS) {
-      const oldest = npc.splats.shift();
-      npc.mesh.remove(oldest);
+    target.mesh.add(splat);
+    target.splats.push(splat);
+    if (target.splats.length > MAX_SPLATS) {
+      const oldest = target.splats.shift();
+      target.mesh.remove(oldest);
       oldest.material.dispose();
     }
   }
